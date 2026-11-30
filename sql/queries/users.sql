@@ -8,6 +8,13 @@ UPDATE users
 SET status = $1, updated_at = $2
 WHERE email = $3;
 
--- name: VerifyUserPassword :one
+-- name: GetUserPasswordHash :one
 SELECT password_hash FROM users
+WHERE email = $1;
+
+-- name: UserExists :one
+SELECT EXISTS(SELECT 1 FROM users WHERE email = $1);
+
+-- name: GetUserId :one
+SELECT id FROM users
 WHERE email = $1;

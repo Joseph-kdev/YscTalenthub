@@ -40,6 +40,30 @@ func (q *Queries) AddUserToDb(ctx context.Context, arg AddUserToDbParams) error 
 	return err
 }
 
+const getUserId = `-- name: GetUserId :one
+SELECT id FROM users
+WHERE email = $1
+`
+
+func (q *Queries) GetUserId(ctx context.Context, email string) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getUserId, email)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getUserPasswordHash = `-- name: GetUserPasswordHash :one
+SELECT password_hash FROM users
+WHERE email = $1
+`
+
+func (q *Queries) GetUserPasswordHash(ctx context.Context, email string) (string, error) {
+	row := q.db.QueryRow(ctx, getUserPasswordHash, email)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
+}
+
 const updateUserStatus = `-- name: UpdateUserStatus :exec
 UPDATE users
 SET status = $1, updated_at = $2
@@ -57,14 +81,13 @@ func (q *Queries) UpdateUserStatus(ctx context.Context, arg UpdateUserStatusPara
 	return err
 }
 
-const verifyUserPassword = `-- name: VerifyUserPassword :one
-SELECT password_hash FROM users
-WHERE email = $1
+const userExists = `-- name: UserExists :one
+SELECT EXISTS(SELECT 1 FROM users WHERE email = $1)
 `
 
-func (q *Queries) VerifyUserPassword(ctx context.Context, email string) (string, error) {
-	row := q.db.QueryRow(ctx, verifyUserPassword, email)
-	var password_hash string
-	err := row.Scan(&password_hash)
-	return password_hash, err
+func (q *Queries) UserExists(ctx context.Context, email string) (bool, error) {
+	row := q.db.QueryRow(ctx, userExists, email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

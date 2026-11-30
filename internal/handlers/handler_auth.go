@@ -11,8 +11,8 @@ import (
 	"ysc-talenthub/internal/db"
 	"ysc-talenthub/internal/response"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/alexedwards/argon2id"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func (app *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +27,7 @@ func (app *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	err := decoder.Decode(&params)
 
 	if err != nil {
-		response.RespondWithError(w, 400, fmt.Sprintf("Error parsing JSON: %v", err))
+		response.RespondWithError(w, 500, fmt.Sprintf("Error parsing JSON: %v", err))
 		return
 	}
 	userId := pgtype.UUID{Bytes: uuid.New(), Valid: true}
@@ -36,7 +36,17 @@ func (app *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		response.RespondWithError(w, 500, fmt.Sprintf("Error hashing password: %v", err))
 		return
 	}
-	
+
+	userExist, err := app.DB.UserExists(r.Context(), params.Email)
+	if err != nil {
+		response.RespondWithError(w, 500, "Error checking for User")
+		return
+	}
+	if userExist {
+		response.RespondWithJSON(w, 200, map[string]interface{}{"message": "User already exists, try logging in"})
+		return
+	}
+
 	err = app.DB.AddUserToDb(r.Context(), db.AddUserToDbParams{
 		ID:           userId,
 		Email:        params.Email,
@@ -51,17 +61,74 @@ func (app *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := app.Sessions.RenewSession(r); err != nil {
+	if err := app.renewSessionAndSetUserID(r, userId); err != nil {
 		response.RespondWithError(w, 500, fmt.Sprintf("Error renewing session: %v", err))
 		return
 	}
-	auth.GetSession(r).SetUserID(userId)
 
 	response.RespondWithJSON(w, 201, map[string]interface{}{"message": "User created successfully"})
 }
 
 func (app *Handler) UserLogin(w http.ResponseWriter, r *http.Request) {
+	type parameters struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
 
+	decoder := json.NewDecoder(r.Body)
+	params := parameters{}
+	err := decoder.Decode(&params)
+
+	if err != nil {
+		response.RespondWithError(w, 500, fmt.Sprintf("Error with parsing login details: %v", err))
+		return
+	}
+
+	user, err := app.DB.UserExists(r.Context(), params.Email)
+	if err != nil {
+		response.RespondWithError(w, 501, "Error finding the user")
+		return
+	}
+	if !user {
+		response.RespondWithError(w, 401, "User does not exist")
+		return
+	}
+
+	userPassword, err := app.DB.GetUserPasswordHash(r.Context(), params.Email)
+
+	if err != nil {
+		response.RespondWithError(w, 501, "Error checking password")
+		return
+	}
+
+	correctPassword := checkPasswordHash(params.Password, userPassword)
+	if !correctPassword {
+		response.RespondWithError(w, 400, "Incorrect Password Entered")
+		return
+	}
+
+	userId, err := app.DB.GetUserId(r.Context(), params.Email)
+	if err != nil {
+		response.RespondWithError(w, 500, "Error creating session")
+		return
+	}
+
+	if err := app.renewSessionAndSetUserID(r, userId); err != nil {
+		response.RespondWithError(w, 500, fmt.Sprintf("Error renewing session: %v", err))
+		return
+	}
+
+	response.RespondWithJSON(w, 201, map[string]interface{}{"message": "User logged in successfully"})
+
+}
+
+func (app *Handler) renewSessionAndSetUserID(r *http.Request, userID pgtype.UUID) error {
+	if err := app.Sessions.RenewSession(r); err != nil {
+		return err
+	}
+
+	auth.GetSession(r).SetUserID(userID)
+	return nil
 }
 
 func hashPassword(password string) (string, error) {

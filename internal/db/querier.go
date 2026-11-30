@@ -6,6 +6,8 @@ package db
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Querier interface {
@@ -14,8 +16,10 @@ type Querier interface {
 	DeleteExpiredSessions(ctx context.Context, arg DeleteExpiredSessionsParams) error
 	DeleteSession(ctx context.Context, id string) error
 	GetSession(ctx context.Context, id string) (Session, error)
+	GetUserId(ctx context.Context, email string) (pgtype.UUID, error)
+	GetUserPasswordHash(ctx context.Context, email string) (string, error)
 	UpdateUserStatus(ctx context.Context, arg UpdateUserStatusParams) error
-	VerifyUserPassword(ctx context.Context, email string) (string, error)
+	UserExists(ctx context.Context, email string) (bool, error)
 }
 
 var _ Querier = (*Queries)(nil)

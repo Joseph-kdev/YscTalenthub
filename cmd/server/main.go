@@ -92,9 +92,17 @@ func main() {
 		MaxAge:           300,
 	}))
 	
-	router.Use(application.Sessions.Handle)
+	apiRouter := chi.NewRouter()
+	apiRouter.Get("/health", h.HandlerReadiness)
 
-	router.Get("/api/health", h.HandlerReadiness)
+	apiRouter.Group(func(r chi.Router) {
+		r.Use(application.Sessions.Handle)
+		r.Post("/create-users", h.CreateUser)
+		r.Post("/login", h.UserLogin)
+	})
+	
+	router.Mount("/api", apiRouter)
+
 
 	srv := &http.Server{
 		Handler: router,
